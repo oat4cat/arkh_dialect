@@ -689,7 +689,8 @@ function loadGraph(word, senseId, container, limit) {
  * клик по концепту разворачивает/сворачивает его топ-N (N — ползунком сверху,
  * лимит только отображения: в БД хранятся все связи). Клик по лексеме-соседу —
  * поиск слова; чипы подкатегорий под графом — поиск по подкатегории;
- * непроверенные узлы — пунктир.
+ * непроверенные узлы — пунктир. Раскладка — cose с транспозицией позиций
+ * после каждой раскладки: граф растёт горизонтально, как контейнер.
  *
  * @param {Object} data - ответ /api/graph/
  * @param {Object} container - DOM-контейнер под граф
@@ -735,12 +736,20 @@ function renderGraph(data, container) {
     senses.forEach(sense => {
         sense.subcategories.forEach(name => subcats.add(name));
         sense.concepts.forEach(concept => {
+            // Концепты без соседей (все члены — свои же значения) не рисуем:
+            // узел «имя (0)» ничего не разворачивает и только шумит.
+            if (concept.neighbors_total === 0) return;
             if (!concepts.has(concept.concept_id)) {
                 concepts.set(concept.concept_id, concept);
             }
             concept.neighbors.forEach(n => n.subcategories.forEach(name => subcats.add(name)));
         });
     });
+
+    if (!concepts.size) {
+        container.textContent = 'Связи через понятия не найдены.';
+        return;
+    }
 
     if (subcats.size) {
         subcatsBox.textContent = 'Подкатегории: ';
@@ -777,7 +786,9 @@ function renderGraph(data, container) {
         container: canvas,
         elements: elements,
         minZoom: 0.4,
-        maxZoom: 2.5,
+        // Потолок зума ниже: fit прижимает вид к узлам, и при 2.5 подписи
+        // раздувались вдвое крупнее основного шрифта страницы.
+        maxZoom: 1.5,
         wheelSensitivity: 0.3,
         style: [
             {
@@ -787,7 +798,7 @@ function renderGraph(data, container) {
                     'width': 'label',
                     'height': 'label',
                     'padding': '6px',
-                    'font-size': 13,
+                    'font-size': 12,
                     'font-family': 'Inter, sans-serif',
                     'color': '#002C5B',
                     'text-valign': 'center',
@@ -832,15 +843,34 @@ function renderGraph(data, container) {
                     'curve-style': 'bezier'
                 }
             }
-        ],
-        layout: {
-            name: 'cose',
-            animate: false,
-            idealEdgeLength: 90,
-            nodeRepulsion: 6000,
-            randomize: true
-        }
+        ]
+        // Начальной раскладки в конструкторе нет намеренно: она отработала бы
+        // синхронно внутри него, и обработчик layoutstop (ниже) её не поймал —
+        // канвас остался бы прозрачным. Запуск — после регистрации обработчика.
     });
+
+    // Контейнер графа горизонтальный, а cose вытягивает граф по вертикали —
+    // после каждой раскладки транспонируем позиции (поворот на 90°), чтобы
+    // новые узлы разворачивались вширь, а не в высоту. Повторная раскладка
+    // корректна без обратного поворота: cose симметрична по осям.
+    // Канвас прозрачен до первого layoutstop — иначе виден один вертикальный
+    // кадр до поворота; дальше раскладки уже без вспышки.
+    canvas.style.opacity = '0';
+    canvas.style.transition = 'opacity 200ms';
+    cy.on('layoutstop', function () {
+        transposeGraph(cy);
+        cy.fit(cy.elements(), 30);
+        canvas.style.opacity = '1';
+    });
+
+    // Начальная раскладка — строго после регистрации layoutstop (см. выше)
+    cy.layout({
+        name: 'cose',
+        animate: false,
+        idealEdgeLength: 90,
+        nodeRepulsion: 6000,
+        randomize: true
+    }).run();
 
     // Клик по концепту — развернуть/свернуть его соседей
     cy.on('tap', 'node[kind = "concept"]', function (event) {
@@ -926,6 +956,20 @@ function toggleConcept(cy, node) {
         node.data('label', node.data('name'));
         runGraphLayout(cy);
     }
+}
+
+/**
+ * Транспонирует позиции узлов (x ↔ y): cose вытягивает граф по вертикали,
+ * а контейнер в карточке горизонтальный — так новые узлы при развёртке
+ * концепта уходят вширь. Вызывается на каждый layoutstop.
+ * Колбэк .positions() получает (node, index), позицию читаем через
+ * node.position() — принять index за позицию = угробить координаты в NaN.
+ */
+function transposeGraph(cy) {
+    cy.nodes().positions(function (node) {
+        const pos = node.position();
+        return { x: pos.y, y: pos.x };
+    });
 }
 
 /**

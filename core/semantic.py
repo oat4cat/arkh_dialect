@@ -44,8 +44,9 @@ _warm_lock = threading.Lock()
 
 
 def _plain(text):
-    """Текст без ударений (комбинируемый акут) — как _plain в core/views.py."""
-    return re.sub(r"\u0301", "", text or "").lower()
+    """Текст без ударений (комбинируемый акут) и с зафолженной ё —
+    как _plain в core/views.py + ё=е (сравнение без нормализации базы)."""
+    return re.sub(r"\u0301", "", text or "").lower().replace("ё", "е")
 
 
 def get_client():
@@ -119,8 +120,8 @@ def _lexical_boost(payload, query_plain):
     """Буст за дословное вхождение запроса в слово/формы карточки.
     Подкатегории бустом не обрабатываем — за дословную рубрику отвечает
     фильтр (см. LEXICAL_BOOST выше)."""
-    word = payload.get("word") or ""
-    forms = payload.get("forms") or ""
+    word = _plain(payload.get("word"))
+    forms = _plain(payload.get("forms"))
     if not query_plain:
         return 0.0
     return LEXICAL_BOOST if (

@@ -1,15 +1,34 @@
 # core/filters.py
 import django_filters
-from django.db.models import Q
+from django.db.models import Q, TextField, Value
+from django.db.models.functions import Replace
 from .models import LexicalEntry, Subcategory, Region
 
+
+def _fold_yo(expr):
+    """Выражение с зафолженной ё (ё→е, Ё→Е) — сравнение без нормализации
+    данных в базе: «беленый» находит «белёный». output_field обязателен:
+    колонки TextField, а Value — CharField, без него Django не выводит тип."""
+    for src, dst in (('ё', 'е'), ('Ё', 'Е')):
+        expr = Replace(expr, Value(src), Value(dst), output_field=TextField())
+    return expr
+
+
+def _fold_yo_text(text):
+    return (text or '').replace('ё', 'е').replace('Ё', 'Е')
+
+
 class LexicalEntryFilter(django_filters.FilterSet):
-    # Поиск по слову (регистронезависимый, частичное совпадение)
+    # Поиск по слову (регистронезависимый, частичное совпадение, ё=е)
     word = django_filters.CharFilter(method='filter_word')
 
     def filter_word(self, queryset, name, value):
-        return queryset.filter(
-            Q(word__icontains=value) | Q(lexical_forms__form__icontains=value)
+        folded = _fold_yo_text(value)
+        return queryset.annotate(
+            _word_folded=_fold_yo('word'),
+            _form_folded=_fold_yo('lexical_forms__form'),
+        ).filter(
+            Q(_word_folded__icontains=folded) | Q(_form_folded__icontains=folded)
         ).distinct()
     
     # Фильтр по подкатегориям (множественный выбор)
