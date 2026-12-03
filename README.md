@@ -47,6 +47,14 @@
   толкования, примеры, отношения и концепты, но сохранит таблицы и справочники
   `Region`, `Category`, `Subcategory`.
 - `scripts/create_concept_tables.py` — создаёт таблицы графа понятий `Concept`/`Concept_Sense` в `dialect.db`.
+- `scripts/filter_semantic_benchmark_labels.py` — отбирает строки из
+  `utils/semantic_benchmark_labels.txt` по ключу `--word` и выводит их как
+  элементы JSON-массива:
+  ```bash
+  venv/Scripts/python -X utf8 scripts/filter_semantic_benchmark_labels.py --word пирог
+  ```
+  Поиск не зависит от регистра. Другой исходный файл можно указать через
+  `--file`.
 
 Полный пересчёт после перезаливки словаря:
 ```bash
